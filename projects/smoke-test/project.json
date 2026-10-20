@@ -1,0 +1,11 @@
+{
+  "name": "smoke-test",
+  "style": "test style",
+  "providers": { "image": "mock", "tts": "mock", "video": "kenburns" },
+  "settings": { "video": { "width": 640, "height": 360 } },
+  "scenes": [
+    { "id": "s01", "prompt": "first test scene", "narration": "Hello, this is scene one.", "duration": 2 },
+    { "id": "s02", "prompt": "second test scene", "duration": 2 },
+    { "id": "s03", "prompt": "third test scene", "narration": "And this is scene three.", "duration": 2 }
+  ]
+}
