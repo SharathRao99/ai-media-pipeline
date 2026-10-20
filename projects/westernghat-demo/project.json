@@ -1,0 +1,22 @@
+{
+  "name": "westernghat-demo",
+  "style": "cinematic travel film, natural light, lush Western Ghats of India, rich greens, shallow mist, 4K detail",
+  "providers": { "image": "openai", "tts": "openai", "video": "kenburns" },
+  "settings": {
+    "image": { "size": "1536x1024" },
+    "tts": { "voice": "alloy", "ext": "mp3" },
+    "video": { "width": 1280, "height": 720 }
+  },
+  "scenes": [
+    { "id": "s01", "prompt": "sunrise over misty Western Ghats ridgelines, golden light through clouds", "narration": "The Western Ghats wake up slowly, wrapped in mist.", "duration": 6 },
+    { "id": "s02", "prompt": "winding mountain road through tea plantations in Munnar", "narration": "Tea gardens roll across the hills like green waves.", "duration": 6 },
+    { "id": "s03", "prompt": "a tall waterfall pouring into a forest pool during monsoon", "narration": "In the monsoon, every cliff becomes a waterfall.", "duration": 6 },
+    { "id": "s04", "prompt": "dense rainforest canopy with shafts of light, a hornbill perched on a branch", "narration": "Deep in the forest, hornbills call from the canopy.", "duration": 6 },
+    { "id": "s05", "prompt": "a lone traveller with a backpack on a grassy hilltop trail above the clouds", "narration": "Trails climb above the clouds for those who start early.", "duration": 6 },
+    { "id": "s06", "prompt": "a small village with red-tiled roofs beside a river in a green valley", "narration": "Small villages sit quietly beside the rivers.", "duration": 6 },
+    { "id": "s07", "prompt": "misty coffee estate at dawn with workers in the distance", "narration": "Coffee estates smell of rain and earth.", "duration": 6 },
+    { "id": "s08", "prompt": "a calm backwater lake reflecting forested hills at golden hour", "narration": "By evening, the lakes turn to glass.", "duration": 6 },
+    { "id": "s09", "prompt": "fireflies glowing between trees in a dark monsoon forest at night", "narration": "At night the forest lights up, one firefly at a time.", "duration": 6 },
+    { "id": "s10", "prompt": "wide aerial view of endless layered green mountains under soft evening light", "narration": "The Western Ghats: slow, green, and unforgettable.", "duration": 7 }
+  ]
+}
