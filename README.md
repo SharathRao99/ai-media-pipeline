@@ -46,12 +46,24 @@ If you regenerate a keyframe or audio, also re-run `clips` (and `assemble`) for 
 |-------|--------------|-------|
 | image | `openai`     | default; model/size via `settings.image` |
 | image | `mock`       | offline test image |
-| image | `gemini`     | placeholder, not implemented yet |
+| image | `gemini`     | Nano Banana (`gemini-nano-banana-2.1`); aspect_ratio / image_size via `settings.image` |
 | tts   | `openai`     | default; voice/model via `settings.tts` |
 | tts   | `macos_say`  | free, macOS only (e.g. `"voice": "Samantha"`); check Apple's voice licence before commercial use |
+| tts   | `gemini`     | `gemini-3.8-flash-tts`; `voice` (e.g. Kore, Puck) and optional `style` via `settings.tts` |
 | tts   | `mock`       | offline test tone |
 | video | `kenburns`   | free zoom-on-still via ffmpeg (placeholder until a real video model is added) |
-| video | `gemini`     | placeholder, not implemented yet |
+| video | `gemini`     | image-to-video with `gemini-omni-1.1-flash`; resolution / aspect_ratio via `settings.video` |
+
+### Using Gemini
+
+```bash
+pip install -e '.[gemini]' && export GEMINI_API_KEY=...
+```
+Set `"providers": {"image": "gemini", "tts": "gemini", "video": "gemini"}` in `project.json`.
+Notes:
+- The API needs a **paid Gemini API project**. A consumer Google AI Pro subscription is billed separately, so check whether your plan includes API access/credits. Video was listed at roughly $0.10 per second of 720p when this was written, so a 10s clip is about $1: review keyframes first and test with 2-3 scenes.
+- Clip length is chosen by the model (no documented duration parameter), so the requested length goes in the prompt as a hint. The assemble stage holds the last frame if narration runs longer than the clip.
+- Generated clip audio is dropped; the pipeline's narration is used. Gemini calls were written from the docs and verified only with a fake client, so expect to adjust model names or options on first live run.
 
 Add a provider by implementing the one-method interface in `providers/base.py` and calling `register(kind, name, factory)`.
 

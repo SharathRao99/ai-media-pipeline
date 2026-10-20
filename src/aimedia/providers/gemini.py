@@ -1,33 +1,107 @@
-"""Gemini providers: registered placeholders.
+"""Gemini providers (image, tts, video) via the google-genai Interactions API.
 
-Same interfaces as the OpenAI providers. Fill in generate()/synthesize() with the
-google-genai SDK (GEMINI_API_KEY) when you want to switch; no other code changes
-are needed because projects select providers by name in project.json.
+Needs `pip install -e '.[gemini]'` and GEMINI_API_KEY (or GOOGLE_API_KEY) from a *paid* Gemini API
+project. Note: a consumer Google AI Pro subscription is billed separately from the API.
+
+Defaults (override in project.json settings.image / settings.tts / settings.video):
+  image: gemini-nano-banana-2.1      tts: gemini-3.8-flash-tts      video: gemini-omni-1.1-flash
+Model names change often; check https://ai.google.dev/gemini-api/docs/models if a call is rejected.
 """
 from __future__ import annotations
 
+import base64
+import mimetypes
+import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
+from ..core import media
 from .base import Usage, register
 
-_MSG = ("Gemini provider is not implemented yet. Implement it in "
-        "aimedia/providers/gemini.py using the google-genai SDK.")
+
+def _client():
+    try:
+        from google import genai
+    except ImportError as e:
+        raise RuntimeError("Install the Gemini extra: pip install -e '.[gemini]'") from e
+    return genai.Client()  # reads GEMINI_API_KEY / GOOGLE_API_KEY
 
 
 class GeminiImage:
-    def generate(self, prompt: str, out: Path, **opts: Any) -> Usage:
-        raise NotImplementedError(_MSG)
+    def generate(self, prompt: str, out: Path, *, model: str = "gemini-nano-banana-2.1",
+                 aspect_ratio: str = "16:9", image_size: str = "1K", **_: Any) -> Usage:
+        interaction = _client().interactions.create(
+            model=model,
+            input=prompt,
+            response_format={"type": "image", "aspect_ratio": aspect_ratio, "image_size": image_size},
+        )
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(base64.b64decode(interaction.output_image.data))
+        return {"images": 1}
 
 
 class GeminiTTS:
-    def synthesize(self, text: str, out: Path, **opts: Any) -> Usage:
-        raise NotImplementedError(_MSG)
+    def synthesize(self, text: str, out: Path, *, model: str = "gemini-3.8-flash-tts",
+                   voice: str = "Kore", style: str | None = None, **_: Any) -> Usage:
+        part: dict[str, Any] = {"type": "text", "text": text}
+        if style:  # optional delivery hint, e.g. "calm travel documentary narrator"
+            part["annotations"] = [{"type": "speech_metadata", "style": style}]
+        interaction = _client().interactions.create(
+            model=model,
+            input=[{"type": "user_input", "content": [part]}],
+            response_format={"type": "audio"},
+            generation_config={"speech_config": [{"voice": voice}]},
+        )
+        wav = base64.b64decode(interaction.output_audio.data)  # 24 kHz mono 16-bit WAV
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "speech.wav"
+            src.write_bytes(wav)
+            media.run(["ffmpeg", "-y", "-i", str(src), str(out)])  # convert to out's extension
+        return {"tts_chars": len(text)}
 
 
 class GeminiVideo:
-    def generate(self, image: Path, prompt: str, out: Path, duration: float, **opts: Any) -> Usage:
-        raise NotImplementedError(_MSG)
+    """Image-to-video. Clip length is chosen by the model (not a documented parameter), so the
+    requested duration is passed as a prompt hint and the assemble stage pads/trims to fit."""
+
+    def generate(self, image: Path, prompt: str, out: Path, duration: float, *,
+                 model: str = "gemini-omni-1.1-flash", aspect_ratio: str = "16:9",
+                 resolution: str = "720p", duration_hint: bool = True,
+                 no_speech_or_music: bool = True, poll_seconds: float = 5.0,
+                 timeout_seconds: float = 900.0, **_: Any) -> Usage:
+        client = _client()
+        text = prompt
+        if duration_hint:
+            text += f" Shot length about {duration:.0f} seconds."
+        if no_speech_or_music:  # narration and music are added later by the pipeline
+            text += " Ambient natural sound only, no speech, no music."
+        mime = mimetypes.guess_type(image.name)[0] or "image/png"
+        interaction = client.interactions.create(
+            model=model,
+            input=[
+                {"type": "image", "data": base64.b64encode(image.read_bytes()).decode(), "mime_type": mime},
+                {"type": "text", "text": text},
+            ],
+            response_format={"type": "video", "aspect_ratio": aspect_ratio,
+                             "resolution": resolution, "delivery": "uri"},
+        )
+        uri = interaction.output_video.uri
+        name = f"files/{uri.split('/')[-1]}"
+        deadline = time.monotonic() + timeout_seconds
+        while True:
+            state = client.files.get(name=name).state.name
+            if state == "ACTIVE":
+                break
+            if state == "FAILED":
+                raise RuntimeError("Gemini video generation failed")
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"Gemini video not ready after {timeout_seconds:.0f}s")
+            time.sleep(poll_seconds)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        client.files.download(file=uri, destination=str(out))
+        return {"video_seconds": media.duration(out), "gemini_video_requests": 1}
 
 
 register("image", "gemini", GeminiImage)

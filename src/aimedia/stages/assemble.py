@@ -25,11 +25,18 @@ class AssembleStage(Stage):
             seg = seg_dir / f"{scene.id}.mp4"
 
             cmd = ["ffmpeg", "-y", "-i", str(clip)]
+            vf = "format=yuv420p"
             if audio_rel:
-                cmd += ["-i", str(p.root / audio_rel)]
+                audio = p.root / audio_rel
+                cmd += ["-i", str(audio)]
+                # Video models choose their own clip length: hold the last frame if narration is longer.
+                gap = media.duration(audio) + 0.3 - media.duration(clip)
+                if gap > 0:
+                    vf = f"tpad=stop_mode=clone:stop_duration={gap:.2f},format=yuv420p"
             else:  # silent scene: add silence so every segment has an audio track
                 cmd += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]
-            cmd += ["-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            # Always use the pipeline's audio (clip's own audio, if any, is dropped).
+            cmd += ["-map", "0:v:0", "-map", "1:a:0", "-vf", vf, "-c:v", "libx264",
                     "-c:a", "aac", "-ar", "44100", "-ac", "2", "-shortest", str(seg)]
             media.run(cmd)
             segments.append(seg)

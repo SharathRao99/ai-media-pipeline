@@ -12,7 +12,7 @@ dependencies = []
 
 [project.optional-dependencies]
 openai = ["openai>=1.40"]
-gemini = ["google-genai>=1.0"]
+gemini = ["google-genai>=2.25"]
 dev = ["pytest>=8"]
 
 [project.scripts]
