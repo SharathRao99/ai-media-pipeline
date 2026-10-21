@@ -106,3 +106,15 @@ def test_client_is_cached(monkeypatch):
     assert gemini._client() is gemini._client()
     assert len(created) == 1
     assert created[0]["http_options"] == {"timeout": gemini.REQUEST_TIMEOUT * 1000}
+
+
+def test_deadline_gives_up_on_hung_call():
+    import threading
+    import time
+
+    gate = threading.Event()
+    t0 = time.monotonic()
+    with pytest.raises(TimeoutError):
+        gemini._with_deadline(lambda: gate.wait(30), 0.3, "image request")
+    assert time.monotonic() - t0 < 5
+    gate.set()

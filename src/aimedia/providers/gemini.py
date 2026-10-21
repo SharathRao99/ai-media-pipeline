@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import mimetypes
+import concurrent.futures
 import tempfile
 import time
 from pathlib import Path
@@ -38,14 +39,29 @@ def _client():
     return _CLIENT
 
 
+def _with_deadline(fn, seconds: float, what: str):
+    """Run fn() but give up after `seconds`, even if the SDK ignores its own timeout.
+    The abandoned worker thread is a daemon, so it cannot keep the process alive."""
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="gemini")
+    future = pool.submit(fn)
+    try:
+        return future.result(timeout=seconds)
+    except concurrent.futures.TimeoutError:
+        raise TimeoutError(f"Gemini {what} got no response within {seconds:.0f}s") from None
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
 class GeminiImage:
     def generate(self, prompt: str, out: Path, *, model: str = "gemini-nano-banana-2.1",
                  aspect_ratio: str = "16:9", image_size: str = "1K", **_: Any) -> Usage:
-        interaction = _client().interactions.create(
+        client = _client()
+        interaction = _with_deadline(lambda: client.interactions.create(
             model=model,
             input=prompt,
             response_format={"type": "image", "aspect_ratio": aspect_ratio, "image_size": image_size},
-        )
+            timeout=REQUEST_TIMEOUT,
+        ), REQUEST_TIMEOUT, "image request")
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(base64.b64decode(interaction.output_image.data))
         return {"images": 1}
@@ -57,12 +73,14 @@ class GeminiTTS:
         part: dict[str, Any] = {"type": "text", "text": text}
         if style:  # optional delivery hint, e.g. "calm travel documentary narrator"
             part["annotations"] = [{"type": "speech_metadata", "style": style}]
-        interaction = _client().interactions.create(
+        client = _client()
+        interaction = _with_deadline(lambda: client.interactions.create(
             model=model,
             input=[{"type": "user_input", "content": [part]}],
             response_format={"type": "audio"},
             generation_config={"speech_config": [{"voice": voice}]},
-        )
+            timeout=REQUEST_TIMEOUT,
+        ), REQUEST_TIMEOUT, "speech request")
         wav = base64.b64decode(interaction.output_audio.data)  # 24 kHz mono 16-bit WAV
         out.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory() as tmp:
@@ -88,15 +106,17 @@ class GeminiVideo:
         if no_speech_or_music:  # narration and music are added later by the pipeline
             text += " Ambient natural sound only, no speech, no music."
         mime = mimetypes.guess_type(image.name)[0] or "image/png"
-        interaction = client.interactions.create(
+        image_b64 = base64.b64encode(image.read_bytes()).decode()
+        interaction = _with_deadline(lambda: client.interactions.create(
             model=model,
             input=[
-                {"type": "image", "data": base64.b64encode(image.read_bytes()).decode(), "mime_type": mime},
+                {"type": "image", "data": image_b64, "mime_type": mime},
                 {"type": "text", "text": text},
             ],
             response_format={"type": "video", "aspect_ratio": aspect_ratio,
                              "resolution": resolution, "delivery": "uri"},
-        )
+            timeout=timeout_seconds,
+        ), timeout_seconds, "video request")
         uri = interaction.output_video.uri
         name = f"files/{uri.split('/')[-1]}"
         deadline = time.monotonic() + timeout_seconds
