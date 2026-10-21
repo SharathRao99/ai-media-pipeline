@@ -87,19 +87,22 @@ def test_video_failure_raises(monkeypatch, tmp_path):
 
 
 def test_client_is_cached(monkeypatch):
-    created = []
-
-    class FakeGenai:
-        @staticmethod
-        def Client():
-            created.append(1)
-            return object()
-
     import sys
     import types
+
+    created = []
+    genai = types.ModuleType("google.genai")
+    genai.Client = lambda **kw: created.append(kw) or object()
+    genai_types = types.ModuleType("google.genai.types")
+    genai_types.HttpOptions = lambda **kw: kw
+    genai.types = genai_types
     google = types.ModuleType("google")
-    google.genai = FakeGenai
+    google.genai = genai
     monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setitem(sys.modules, "google.genai", genai)
+    monkeypatch.setitem(sys.modules, "google.genai.types", genai_types)
     monkeypatch.setattr(gemini, "_CLIENT", None)
+
     assert gemini._client() is gemini._client()
     assert len(created) == 1
+    assert created[0]["http_options"] == {"timeout": gemini.REQUEST_TIMEOUT * 1000}

@@ -60,6 +60,18 @@ def cmd_script(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_models(args: argparse.Namespace) -> int:
+    from .providers.gemini import _client
+
+    words = tuple(w.lower() for w in args.filter.split(","))
+    names = sorted(m.name for m in _client().models.list())
+    shown = [n for n in names if any(w in n.lower() for w in words)]
+    print(f"{len(names)} models visible to this key; matching {words}:")
+    for n in shown:
+        print("  ", n)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="aimedia")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -82,6 +94,10 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--scenes", type=int, default=10)
     g.add_argument("--model", default="gpt-4.1-mini")
     g.set_defaults(fn=cmd_script)
+
+    m = sub.add_parser("models", help="list Gemini models your API key can see")
+    m.add_argument("--filter", default="image,banana,veo,omni,tts,video")
+    m.set_defaults(fn=cmd_models)
 
     args = ap.parse_args(argv)
     return args.fn(args)

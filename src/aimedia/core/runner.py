@@ -1,6 +1,7 @@
 """Stage runner: skip finished work, retry failures, record usage."""
 from __future__ import annotations
 
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,15 +40,27 @@ def _outputs_exist(project: Project, record: dict) -> bool:
 
 
 def _attempt(fn: Callable[[], StageResult], retries: int, backoff: float,
-             sleep: Callable[[float], None]) -> tuple[StageResult | None, str, int]:
+             sleep: Callable[[float], None], label: str = "",
+             log: Callable[[str], None] = print) -> tuple[StageResult | None, str, int]:
     last_err = ""
     for attempt in range(1, retries + 1):
+        stop = threading.Event()
+        started = time.monotonic()
+
+        def beat() -> None:  # heartbeat so a slow provider call doesn't look like a hang
+            while not stop.wait(15):
+                log(f"{label} still working... {time.monotonic() - started:.0f}s")
+
+        threading.Thread(target=beat, daemon=True).start()
         try:
             return fn(), "", attempt
         except Exception as e:  # noqa: BLE001 - provider errors are arbitrary
             last_err = f"{type(e).__name__}: {e}"
+            log(f"{label} attempt {attempt}/{retries} failed: {last_err}")
             if attempt < retries:
                 sleep(backoff * 2 ** (attempt - 1))
+        finally:
+            stop.set()
     return None, last_err, retries
 
 
@@ -80,7 +93,9 @@ def run_stage(
         if rec.get("status") == "done" and not force and _outputs_exist(ctx.project, rec):
             counts["skipped"] += 1
             continue
-        result, err, attempts = _attempt(fn, retries, backoff, sleep)
+        label = f"[{stage.name}] {key}"
+        log(f"{label} started")
+        result, err, attempts = _attempt(fn, retries, backoff, sleep, label, log)
         if result is None:
             ctx.state.set(key, stage.name, {"status": "failed", "attempts": attempts, "error": err})
             log(f"[{stage.name}] {key} FAILED after {attempts} tries: {err}")

@@ -21,6 +21,7 @@ from .base import Usage, register
 
 
 _CLIENT = None
+REQUEST_TIMEOUT = 180  # seconds; a stuck call fails (and retries) instead of hanging
 
 
 def _client():
@@ -32,7 +33,8 @@ def _client():
             from google import genai
         except ImportError as e:
             raise RuntimeError("Install the Gemini extra: pip install -e '.[gemini]'") from e
-        _CLIENT = genai.Client()  # reads GEMINI_API_KEY / GOOGLE_API_KEY
+        from google.genai import types
+        _CLIENT = genai.Client(http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT * 1000))  # ms; key from env
     return _CLIENT
 
 
