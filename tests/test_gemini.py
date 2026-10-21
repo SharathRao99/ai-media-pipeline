@@ -84,3 +84,22 @@ def test_video_failure_raises(monkeypatch, tmp_path):
     patch_client(monkeypatch, NS(interactions=inter, files=files))
     with pytest.raises(RuntimeError):
         gemini.GeminiVideo().generate(img, "p", tmp_path / "o.mp4", 5, poll_seconds=0)
+
+
+def test_client_is_cached(monkeypatch):
+    created = []
+
+    class FakeGenai:
+        @staticmethod
+        def Client():
+            created.append(1)
+            return object()
+
+    import sys
+    import types
+    google = types.ModuleType("google")
+    google.genai = FakeGenai
+    monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setattr(gemini, "_CLIENT", None)
+    assert gemini._client() is gemini._client()
+    assert len(created) == 1

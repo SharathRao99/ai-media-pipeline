@@ -20,12 +20,20 @@ from ..core import media
 from .base import Usage, register
 
 
+_CLIENT = None
+
+
 def _client():
-    try:
-        from google import genai
-    except ImportError as e:
-        raise RuntimeError("Install the Gemini extra: pip install -e '.[gemini]'") from e
-    return genai.Client()  # reads GEMINI_API_KEY / GOOGLE_API_KEY
+    """One long-lived client. A temporary Client gets garbage-collected and closes its
+    HTTP connection mid-request ("client has been closed")."""
+    global _CLIENT
+    if _CLIENT is None:
+        try:
+            from google import genai
+        except ImportError as e:
+            raise RuntimeError("Install the Gemini extra: pip install -e '.[gemini]'") from e
+        _CLIENT = genai.Client()  # reads GEMINI_API_KEY / GOOGLE_API_KEY
+    return _CLIENT
 
 
 class GeminiImage:
