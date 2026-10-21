@@ -46,7 +46,7 @@ If you regenerate a keyframe or audio, also re-run `clips` (and `assemble`) for 
 |-------|--------------|-------|
 | image | `openai`     | default; model/size via `settings.image` |
 | image | `mock`       | offline test image |
-| image | `gemini`     | Nano Banana (`gemini-nano-banana-2.1`); aspect_ratio / image_size via `settings.image` |
+| image | `gemini`     | `generate_content` with `gemini-2.5-flash-image` by default; set `"api": "interactions"` to use `gemini-nano-banana-2.1`; aspect_ratio via `settings.image` |
 | tts   | `openai`     | default; voice/model via `settings.tts` |
 | tts   | `macos_say`  | free, macOS only (e.g. `"voice": "Samantha"`); check Apple's voice licence before commercial use |
 | tts   | `gemini`     | `gemini-3.8-flash-tts`; `voice` (e.g. Kore, Puck) and optional `style` via `settings.tts` |

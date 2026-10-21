@@ -25,15 +25,42 @@ def patch_client(monkeypatch, client):
     monkeypatch.setattr(gemini, "_client", lambda: client)
 
 
-def test_image(monkeypatch, tmp_path):
+def test_image_interactions_api(monkeypatch, tmp_path):
     inter = FakeInteractions(NS(output_image=NS(data=base64.b64encode(b"PNGDATA").decode())))
     patch_client(monkeypatch, NS(interactions=inter))
     out = tmp_path / "a.png"
-    assert gemini.GeminiImage().generate("a hill", out, image_size="2K") == {"images": 1}
+    assert gemini.GeminiImage().generate("a hill", out, api="interactions", image_size="2K") == {"images": 1}
     assert out.read_bytes() == b"PNGDATA"
     call = inter.calls[0]
     assert call["model"] == "gemini-nano-banana-2.1"
     assert call["response_format"] == {"type": "image", "aspect_ratio": "16:9", "image_size": "2K"}
+
+
+def test_image_generate_content_default(monkeypatch, tmp_path):
+    calls = []
+
+    def generate_content(**kw):
+        calls.append(kw)
+        part = NS(inline_data=NS(data=b"IMGBYTES"), text=None)
+        return NS(candidates=[NS(content=NS(parts=[part]))])
+
+    patch_client(monkeypatch, NS(models=NS(generate_content=generate_content)))
+    out = tmp_path / "b.png"
+    assert gemini.GeminiImage().generate("a hill", out, image_size="1K") == {"images": 1}
+    assert out.read_bytes() == b"IMGBYTES"
+    assert calls[0]["model"] == "gemini-2.5-flash-image"
+    cfg = calls[0]["config"]
+    assert list(cfg.response_modalities) == ["IMAGE"] and cfg.image_config.aspect_ratio == "16:9"
+    assert cfg.image_config.image_size is None  # fixed-size model: image_size not sent
+
+
+def test_image_generate_content_no_image_reports_text(monkeypatch, tmp_path):
+    def generate_content(**kw):
+        return NS(candidates=[NS(content=NS(parts=[NS(inline_data=None, text="I cannot draw that")]))])
+
+    patch_client(monkeypatch, NS(models=NS(generate_content=generate_content)))
+    with pytest.raises(RuntimeError, match="cannot draw"):
+        gemini.GeminiImage().generate("x", tmp_path / "c.png")
 
 
 @ffmpeg

@@ -53,18 +53,46 @@ def _with_deadline(fn, seconds: float, what: str):
 
 
 class GeminiImage:
-    def generate(self, prompt: str, out: Path, *, model: str = "gemini-nano-banana-2.1",
-                 aspect_ratio: str = "16:9", image_size: str = "1K", **_: Any) -> Usage:
+    """api="generate_content" (default): the long-established call, works with gemini-2.5-flash-image
+    and the other *-image models. api="interactions": the newer Interactions API
+    (e.g. model="gemini-nano-banana-2.1")."""
+
+    def generate(self, prompt: str, out: Path, *, api: str = "generate_content",
+                 model: str | None = None, aspect_ratio: str = "16:9",
+                 image_size: str | None = None, **_: Any) -> Usage:
         client = _client()
-        interaction = _with_deadline(lambda: client.interactions.create(
-            model=model,
-            input=prompt,
-            response_format={"type": "image", "aspect_ratio": aspect_ratio, "image_size": image_size},
-            timeout=REQUEST_TIMEOUT,
-        ), REQUEST_TIMEOUT, "image request")
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_bytes(base64.b64decode(interaction.output_image.data))
-        return {"images": 1}
+
+        if api == "interactions":
+            model = model or "gemini-nano-banana-2.1"
+            fmt = {"type": "image", "aspect_ratio": aspect_ratio, "image_size": image_size or "1K"}
+            interaction = _with_deadline(lambda: client.interactions.create(
+                model=model, input=prompt, response_format=fmt, timeout=REQUEST_TIMEOUT,
+            ), REQUEST_TIMEOUT, "image request")
+            out.write_bytes(base64.b64decode(interaction.output_image.data))
+            return {"images": 1}
+
+        from google.genai import types
+
+        model = model or "gemini-2.5-flash-image"
+        img_cfg: dict[str, Any] = {"aspect_ratio": aspect_ratio}
+        if image_size and model != "gemini-2.5-flash-image":  # 2.5 flash image has a fixed size
+            img_cfg["image_size"] = image_size
+        config = types.GenerateContentConfig(
+            response_modalities=["IMAGE"], image_config=types.ImageConfig(**img_cfg),
+        )
+        response = _with_deadline(lambda: client.models.generate_content(
+            model=model, contents=prompt, config=config,
+        ), REQUEST_TIMEOUT, "image request")
+        texts = []
+        for cand in response.candidates or []:
+            for part in (cand.content.parts if cand.content else None) or []:
+                if part.inline_data and part.inline_data.data:
+                    out.write_bytes(part.inline_data.data)
+                    return {"images": 1}
+                if part.text:
+                    texts.append(part.text)
+        raise RuntimeError(f"Gemini returned no image. {' '.join(texts)[:300]}".strip())
 
 
 class GeminiTTS:
